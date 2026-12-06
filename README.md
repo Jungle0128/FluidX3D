@@ -1,3 +1,70 @@
+# FluidX3D – Urban Wind Comfort Fork (Helsinki, Kalasatama)
+
+> **This is a fork of [ProjectPhysX/FluidX3D](https://github.com/ProjectPhysX/FluidX3D) by Dr. Moritz Lehmann.** The lattice Boltzmann solver is his work.
+> This fork adds an **urban wind setup with cyclic gust injection**, a pedestrian-level danger-zone monitor and the **Kalasatama case geometry**. I developed these for my M.Sc. thesis at Aalto University:
+> *Design for Comfort: A Parametric Workflow Study on Wind Environment Mitigation in Helsinki's Kalasatama Area* (Hongzhe Han, 2025; supervisor Prof. Pia Fricker).
+> The original FluidX3D README follows further down, unchanged.
+
+## Why this fork exists
+
+Wind is usually checked late in urban design, because conventional CFD is slow and needs clean, watertight geometry. In Kalasatama this had real consequences: in 2013 the Helsinki Administrative Court (decision 13/0352/5) accepted evidence that the planned high-rise cluster would create dangerous gusts at street level.
+
+The thesis builds a fast loop for the **conceptual stage**. Massing is edited in Rhino/Grasshopper, exported as a rough STL, voxelised and simulated on the GPU here, and read back as Lawson comfort and safety zones. In the case study this cut one iteration **from hours to minutes**. The results agreed qualitatively with the risk locations named in the court case (Englanninaukio and the tower corners).
+
+It is a screening tool for comparing design options. It is **not** a replacement for engineering wind verification.
+
+## What I changed
+
+| File | Change |
+| --- | --- |
+| `src/setup.cpp` | Replaced the sample setups with a single urban wind case (details below). |
+| `src/defines.hpp` | Enabled `D3Q27`, `TRT`, `SUBGRID` (Smagorinsky–Lilly LES), `FP16C` and `EQUILIBRIUM_BOUNDARIES`; added `MONITOR_*` and `DANGER_VELOCITY` parameters; set portrait 1080×1920 frames and a sky-coloured background. |
+| `stl/` | Kalasatama case geometry (`final model.stl`, and a version without trees) plus two small test-terrace models. |
+| `DOCUMENTATION-zh-CN-translation.md` | Chinese translation of the FluidX3D documentation. |
+
+### The urban wind setup (`src/setup.cpp`)
+
+- **Domain**: proportioned to the Rhino bounding box (9 : 12 : 2), using about 8 GB of VRAM; Re = 50 000.
+- **Units**: the inlet runs at 0.08 lattice units, mapped to a Helsinki winter reference wind of 5 m/s, so the scaling factor is S<sub>u</sub> = 5.0 / 0.08 = 62.5. Maximum velocities are printed in m/s after every phase.
+- **Geometry**: the STL is scaled to 80 % of the domain height to leave free-flow space above the roofs and avoid blockage effects. It is rotated 12.9° about Z to match the prevailing winter wind from the Baltic against the Kalasatama street grid; rotating the city keeps the inflow aligned with the lattice axis. It is then voxelised on the GPU.
+- **Boundaries**: ground and buildings are solid. The inlet is at x = 0 with fixed velocity; the outlet, sides and top are open equilibrium boundaries.
+- **Cyclic gust injection**: after an initialisation run, the solver alternates between
+  - **normal wind**: 1000 time steps at the base inlet speed (5 m/s), and
+  - **gusts**: 500 time steps at 1.5× the base speed (7.5 m/s).
+
+  The flow therefore never settles into a steady state. Separation and corner acceleration keep reorganising, so transient peaks become visible that a static run would miss. This is how the setup responds to the gust risk raised in the court case.
+- **Danger-zone monitor**: after each phase, cells inside a pedestrian-level box (`MONITOR_*` in `defines.hpp`) are checked against `DANGER_VELOCITY` (0.16 lu ≈ 10 m/s). Every phase saves a frame; flagged phases also save a copy to a separate folder.
+
+## Where this fits in the thesis workflow
+
+| Layer | Tools | Role |
+| --- | --- | --- |
+| 1. Data acquisition | EPW weather data, OpenStreetMap, Helsinki 3D city model, satellite imagery | Real context and wind statistics |
+| 2. Pre-processing | Blender + Blosm, Universal Map Downloader | GIS data to a lightweight context mesh |
+| 3. Design and editing | Rhino 8 + Grasshopper | Aligns context and design; parametric massing changes; thickens thin elements (glass balustrades, railings) to at least 1–2 voxels so they block air; exports STL without watertight clean-up |
+| 4. Simulation | **This repository** | GPU LBM with gust cycling |
+| 5. Evaluation | Grasshopper post-processing | Velocity field to Lawson comfort and distress categories (LDDC), fed back into the next design iteration |
+
+The Grasshopper definitions and the Lawson mapping are described in the thesis and are not part of this repository.
+
+## Running the Kalasatama case
+
+1. Install the GPU driver and OpenCL runtime as described in [DOCUMENTATION.md](DOCUMENTATION.md) (Chinese: [DOCUMENTATION-zh-CN-translation.md](DOCUMENTATION-zh-CN-translation.md)).
+2. In `src/setup.cpp`, change the input file from `test_terrace_2.stl` to `final model.stl`, or point it at your own STL.
+3. Lower the `8000u` memory budget in `resolution(...)` if your GPU has less than about 8 GB of VRAM.
+4. Build and run: on Windows with `FluidX3D.sln` in Visual Studio, on Linux/macOS with `./make.sh`.
+5. Frames are written to `C/all_frames/` next to the executable. Phases flagged by the monitor also go to `破碎/danger_normal/` and `破碎/danger_gust/`.
+
+**Limitations**: the inlet profile is uniform (no atmospheric boundary-layer profile), and results are qualitative. Use them to compare options early, then verify the chosen design with established engineering methods.
+
+## Licence and credit
+
+The FluidX3D solver, graphics and documentation are © Dr. Moritz Lehmann and are distributed under the original [FluidX3D licence](LICENSE.md): free for non-commercial use. The changes in this fork follow the same licence. If you use this setup, please cite FluidX3D (see `CITATION.cff`) and the thesis above.
+
+Contact: Hongzhe Han · M.Sc. (Architecture), Aalto University · hhz2000128@hotmail.com
+
+---
+
 # FluidX3D
 
 The fastest and most memory efficient lattice Boltzmann CFD software, running on all GPUs and CPUs via [OpenCL](https://github.com/ProjectPhysX/OpenCL-Wrapper "OpenCL-Wrapper"). Free for non-commercial use.
